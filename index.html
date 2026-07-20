@@ -275,12 +275,21 @@
         const box = new THREE.Box3().setFromObject(o);
         const size = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
-        const dims = [['x', size.x], ['y', size.y], ['z', size.z]].sort((a, b) => a[1] - b[1]);
-        const thin = dims[0][0], w = dims[2][1], h = dims[1][1];
-        const refl = new Reflector(new THREE.PlaneGeometry(w, h), { textureWidth: 1024, textureHeight: 1024, color: 0x8f8f8f });
+        // thinnest horizontal axis is the wall normal; height is always world Y
+        const thin = size.x < size.z ? 'x' : 'z';
+        const horiz = thin === 'x' ? size.z : size.x, vert = size.y;
+        const n = new THREE.Vector3(thin === 'x' ? 1 : 0, 0, thin === 'z' ? 1 : 0);
+        // face whichever side has more open space (the room, not the wall)
+        const openDist = (s) => {
+          const rc = new THREE.Raycaster(center.clone().addScaledVector(n, s * 0.06), n.clone().multiplyScalar(s), 0, 8);
+          const hit = rc.intersectObject(shell, true).find(h => h.object.visible && h.object !== o);
+          return hit ? hit.distance : Infinity;
+        };
+        const face = openDist(1) >= openDist(-1) ? 1 : -1;
+        const refl = new Reflector(new THREE.PlaneGeometry(horiz, vert), { textureWidth: 1024, textureHeight: 1024, color: 0x8f8f8f });
         refl.position.copy(center);
-        if (thin === 'x') refl.rotation.y = center.x < 0 ? Math.PI / 2 : -Math.PI / 2;
-        else if (thin === 'z') refl.rotation.y = center.z < 0 ? 0 : Math.PI;
+        if (thin === 'x') refl.rotation.y = face > 0 ? Math.PI / 2 : -Math.PI / 2;
+        else               refl.rotation.y = face > 0 ? 0 : Math.PI;
         o.visible = false;
         scene.add(refl);
       });
