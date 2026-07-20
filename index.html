@@ -106,36 +106,33 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;   // filmic look, fast
-    renderer.toneMappingExposure = 0.85;
+    renderer.toneMappingExposure = 0.55;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;     // soft contact shadows
     app.appendChild(renderer.domElement);
 
     const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.01, 100);
 
-    // --- procedural sky: vertical gradient, used as background AND image-based lighting ---
+    // --- procedural sky: bright version for the background, dim version for lighting ---
     const pmrem = new THREE.PMREMGenerator(renderer);
-    function makeSky() {
+    function makeSky(k) {
+      const stops = [[0.0,[110,168,232]],[0.45,[169,203,238]],[0.55,[232,238,244]],[1.0,[205,212,218]]];
       const c = document.createElement('canvas'); c.width = 8; c.height = 256;
-      const g = c.getContext('2d').createLinearGradient(0, 0, 0, 256);
-      g.addColorStop(0.0, '#6ea8e8');   // zenith blue
-      g.addColorStop(0.45, '#a9cbee');
-      g.addColorStop(0.55, '#e8eef4');   // horizon haze
-      g.addColorStop(1.0, '#cdd4da');    // ground bounce
-      const ctx = c.getContext('2d'); ctx.fillStyle = g; ctx.fillRect(0, 0, 8, 256);
+      const ctx = c.getContext('2d'); const g = ctx.createLinearGradient(0, 0, 0, 256);
+      for (const [p, rgb] of stops)
+        g.addColorStop(p, `rgb(${Math.round(rgb[0]*k)},${Math.round(rgb[1]*k)},${Math.round(rgb[2]*k)})`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 8, 256);
       const t = new THREE.CanvasTexture(c);
-      t.mapping = THREE.EquirectangularReflectionMapping;
-      t.colorSpace = THREE.SRGBColorSpace;
+      t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
       return t;
     }
-    const skyTex = makeSky();
-    scene.background = skyTex;
-    scene.environment = pmrem.fromEquirectangular(skyTex).texture;
+    scene.background = makeSky(1.0);
+    scene.environment = pmrem.fromEquirectangular(makeSky(0.35)).texture;  // dim IBL so it doesn't wash out
 
     // The scene carries its own baked lights; add even ambient fill so everything is
     // Sky provides ambient/IBL; add a gentle hemisphere fill + a sun that casts soft shadows.
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8a80, 0.4));
-    const dir = new THREE.DirectionalLight(0xfff2e0, 1.5);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8a80, 0.15));
+    const dir = new THREE.DirectionalLight(0xfff2e0, 0.8);
     dir.position.set(4.5, 9, 3.5);
     dir.castShadow = true;
     dir.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
@@ -336,7 +333,7 @@
       try {
         composer = new EffectComposer(renderer);
         composer.addPass(new RenderPass(scene, camera));
-        composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.32, 0.5, 0.85));
+        composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.12, 0.3, 1.0));
         composer.addPass(new OutputPass());
       } catch (e) { composer = null; console.warn('post-processing disabled:', e); }
     }
