@@ -79,7 +79,6 @@
     import * as THREE from 'three';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
-    import { Reflector } from 'three/addons/objects/Reflector.js';
     import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
     import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
     import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -258,40 +257,22 @@
         if (o.isMesh) {
           o.castShadow = true; o.receiveShadow = true;
           const m = o.material;
-          // glass: let light through, don't shadow-cast
-          if (m && /glass/i.test(o.name)) { o.castShadow = false; m.transparent = true; if (m.opacity === 1) m.opacity = 0.25; }
+          // glass: cheap glassy look — transparent, no costly transmission pass
+          if (m && /glass/i.test(o.name)) {
+            o.castShadow = false;
+            m.transmission = 0; m.transparent = true; m.opacity = 0.16;
+            m.roughness = 0.05; m.metalness = 0;
+          }
         }
       });
 
       groundModel(shell);
       scene.add(shell);
 
-      // Turn mirror meshes into real reflectors (desktop) or reflective metal (mobile).
-      // Runs AFTER grounding so reflector placement lines up with the room.
-      const mirrors = [];
-      shell.traverse((o) => { if (o.isMesh && /mirror/i.test(o.name) && !/frame/i.test(o.name)) mirrors.push(o); });
-      mirrors.forEach((o) => {
-        if (isTouch) { o.material = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1.0, roughness: 0.02 }); return; }
-        const box = new THREE.Box3().setFromObject(o);
-        const size = box.getSize(new THREE.Vector3());
-        const center = box.getCenter(new THREE.Vector3());
-        // thinnest horizontal axis is the wall normal; height is always world Y
-        const thin = size.x < size.z ? 'x' : 'z';
-        const horiz = thin === 'x' ? size.z : size.x, vert = size.y;
-        const n = new THREE.Vector3(thin === 'x' ? 1 : 0, 0, thin === 'z' ? 1 : 0);
-        // face whichever side has more open space (the room, not the wall)
-        const openDist = (s) => {
-          const rc = new THREE.Raycaster(center.clone().addScaledVector(n, s * 0.06), n.clone().multiplyScalar(s), 0, 8);
-          const hit = rc.intersectObject(shell, true).find(h => h.object.visible && h.object !== o);
-          return hit ? hit.distance : Infinity;
-        };
-        const face = openDist(1) >= openDist(-1) ? 1 : -1;
-        const refl = new Reflector(new THREE.PlaneGeometry(horiz, vert), { textureWidth: 1024, textureHeight: 1024, color: 0x8f8f8f });
-        refl.position.copy(center);
-        if (thin === 'x') refl.rotation.y = face > 0 ? Math.PI / 2 : -Math.PI / 2;
-        else               refl.rotation.y = face > 0 ? 0 : Math.PI;
-        o.visible = false;
-        scene.add(refl);
+      // Mirrors: cheap env-reflective material (no per-frame reflector pass = fast).
+      const mirrorMat = new THREE.MeshStandardMaterial({ color: 0xdfe4e8, metalness: 1.0, roughness: 0.06 });
+      shell.traverse((o) => {
+        if (o.isMesh && /mirror/i.test(o.name) && !/frame/i.test(o.name)) o.material = mirrorMat;
       });
 
       // Room dimensions from the actual geometry (metres). W = X span, D = Z span.
