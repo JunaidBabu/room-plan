@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Walkthrough — 2026_07_20</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; overflow: hidden; background: #0e0f12; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #e8e8ea; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #e8e8ea; -webkit-user-select: none; user-select: none; }
     #app { position: fixed; inset: 0; }
-    canvas { display: block; }
+    canvas { display: block; touch-action: none; }
 
     #overlay {
       position: fixed; inset: 0;
@@ -40,6 +40,10 @@
             font-size: .7rem; color: #d6d7dc; background: rgba(10,11,14,.6); padding: .25rem .5rem; border-radius: 5px;
             font-variant-numeric: tabular-nums; white-space: nowrap; }
     #look.empty { display: none; }
+
+    .touch-only { display: none; }
+    body.touch .desktop-only { display: none; }
+    body.touch .touch-only { display: block; }
     #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: .85rem; color: #a9aab0; z-index: 11; text-align: center; }
   </style>
 </head>
@@ -53,12 +57,14 @@
 
   <div id="overlay" class="hidden">
     <h1>Room Walkthrough — 2026_07_20</h1>
-    <p>Click to enter. Look around with the <b>mouse</b>. Walk with <b>W A S D</b> (or arrows).
-       <b>Scroll</b> to zoom, hold <b>Shift</b> to sprint, <b>Esc</b> to release the mouse.</p>
-    <div class="play">▶ Click to walk in</div>
+    <p class="desktop-only">Click to enter. Look with the <b>mouse</b>, walk with <b>W A S D</b> / arrows,
+       <b>scroll</b> to zoom, <b>Shift</b> to sprint, <b>Esc</b> to exit.</p>
+    <p class="touch-only">Tap to enter. <b>One finger</b> drag to look around, <b>two fingers</b> drag to walk,
+       <b>pinch</b> to zoom.</p>
+    <div class="play">▶ Tap / click to walk in</div>
   </div>
 
-  <div id="hud">WASD / arrows: move · mouse: look · scroll: zoom · Shift: sprint · Esc: exit</div>
+  <div id="hud"></div>
 
   <script type="importmap">
   {
@@ -114,15 +120,66 @@
 
     // --- controls ---
     const controls = new PointerLockControls(camera, renderer.domElement);
-    overlay.addEventListener('click', () => controls.lock());
+
+    // Touch devices (iOS Safari etc.) have no pointer lock — use direct touch nav instead.
+    const isTouch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window);
+    if (isTouch) document.body.classList.add('touch');
+    document.getElementById('hud').textContent = isTouch
+      ? '1 finger: look · 2 fingers: walk · pinch: zoom'
+      : 'WASD / arrows: move · mouse: look · scroll: zoom · Shift: sprint · Esc: exit';
+    let touchNav = false;
+    function enterView() {
+      if (isTouch) { overlay.classList.add('hidden'); touchNav = true; }
+      else controls.lock();
+    }
+    overlay.addEventListener('click', enterView);
     controls.addEventListener('lock', () => overlay.classList.add('hidden'));
     controls.addEventListener('unlock', () => overlay.classList.remove('hidden'));
 
-    // scroll to zoom (FOV)
+    // scroll to zoom (FOV) — desktop
     window.addEventListener('wheel', (e) => {
       camera.fov = THREE.MathUtils.clamp(camera.fov + e.deltaY * 0.05, 20, 90);
       camera.updateProjectionMatrix();
     }, { passive: true });
+
+    // --- touch navigation: 1-finger drag = look, 2-finger drag = walk, pinch = zoom ---
+    const camEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    const UP = new THREE.Vector3(0, 1, 0);
+    let t1 = null, pinch = null, mid = null;
+    const dist2 = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const mid2  = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+    const el = renderer.domElement;
+    el.addEventListener('touchstart', (e) => {
+      if (!touchNav) return;
+      if (e.touches.length === 1) { t1 = { x: e.touches[0].clientX, y: e.touches[0].clientY }; camEuler.setFromQuaternion(camera.quaternion); }
+      else if (e.touches.length === 2) { pinch = dist2(e.touches); mid = mid2(e.touches); t1 = null; }
+    }, { passive: false });
+    el.addEventListener('touchmove', (e) => {
+      if (!touchNav) return;
+      e.preventDefault();
+      if (e.touches.length === 1 && t1) {
+        const dx = e.touches[0].clientX - t1.x, dy = e.touches[0].clientY - t1.y;
+        camEuler.y -= dx * 0.005;
+        camEuler.x = THREE.MathUtils.clamp(camEuler.x - dy * 0.005, -1.45, 1.45);
+        camera.quaternion.setFromEuler(camEuler);
+        t1 = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      } else if (e.touches.length === 2) {
+        const d = dist2(e.touches), m = mid2(e.touches);
+        if (pinch) { camera.fov = THREE.MathUtils.clamp(camera.fov * (pinch / d), 20, 90); camera.updateProjectionMatrix(); }
+        if (mid) {
+          const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+          const right = new THREE.Vector3().crossVectors(fwd, UP).normalize();
+          camera.position.addScaledVector(fwd,  -(m.y - mid.y) * 0.012);  // drag up = forward
+          camera.position.addScaledVector(right, (m.x - mid.x) * 0.012);
+          camera.position.y = EYE_HEIGHT;
+        }
+        pinch = d; mid = m;
+      }
+    }, { passive: false });
+    el.addEventListener('touchend', (e) => {
+      if (e.touches.length === 0) { t1 = pinch = mid = null; }
+      else if (e.touches.length === 1) { t1 = { x: e.touches[0].clientX, y: e.touches[0].clientY }; camEuler.setFromQuaternion(camera.quaternion); pinch = mid = null; }
+    });
 
     // --- movement input ---
     const keys = {}; let sprint = false;

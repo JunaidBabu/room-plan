@@ -1,12 +1,10 @@
 import bpy, math
-# BATHROOM ("Closet" floor). Blender coords: x=gltf x, y=-gltf z, z=up.
-# usable x -0.05..1.62 ; gltf z 0.70..3.26 -> blender y -3.26..-0.70 ; floor z0=-0.05
+# BATHROOM re-layout. Blender: x=gltf x, y=-gltf z, z=up. floor Z0=-0.05
 Z0=-0.05
 def matit(ob,name,color,rough=0.5,metal=0.0,trans=0.0):
     m=bpy.data.materials.new(name); m.use_nodes=True
     b=m.node_tree.nodes.get("Principled BSDF")
-    b.inputs["Base Color"].default_value=color
-    b.inputs["Roughness"].default_value=rough
+    b.inputs["Base Color"].default_value=color; b.inputs["Roughness"].default_value=rough
     if "Metallic" in b.inputs: b.inputs["Metallic"].default_value=metal
     if trans:
         for nm in ("Transmission Weight","Transmission"):
@@ -22,36 +20,49 @@ def cyl(name,cx,cy,cz,r,d,rot,color,rough=0.5,metal=0.0):
     return matit(o,name+"_m",color,rough,metal)
 
 for o in list(bpy.data.objects):
-    if o.name.startswith("Bath_") or o.name.startswith("Cylinder") or o.name.startswith("Cube") or o.name.startswith("Sphere"):
+    if o.name.startswith("Bath_") or o.name.startswith("Cylinder") or o.name.startswith("Cube"):
         bpy.data.objects.remove(o,do_unlink=True)
 
 WHITE=(0.95,0.95,0.94,1); CHROME=(0.8,0.8,0.82,1); GLASS=(0.82,0.9,0.94,1)
 STONE=(0.86,0.85,0.82,1); WOOD=(0.45,0.32,0.20,1); MIRROR=(0.92,0.93,0.95,1)
 
-# ---- SHOWER (back-right corner) ----
-cube("Bath_shower_tray", 0.72,1.60, -3.24,-2.36, Z0,Z0+0.06, (0.8,0.8,0.78,1),0.3)
-cube("Bath_shower_glassA", 0.72,0.74, -3.24,-2.36, Z0,Z0+2.0, GLASS,0.02,0.0,1.0)     # side panel
-cube("Bath_shower_glassB", 1.05,1.60, -2.38,-2.36, Z0,Z0+2.0, GLASS,0.02,0.0,1.0)     # front panel (entry gap x0.74-1.05)
-# riser pipe + rain head on back wall
-cyl("Bath_shower_riser", 1.45,-3.18, Z0+1.05, 0.018,2.1,(0,0,0), CHROME,0.12,1.0)
-cyl("Bath_shower_arm", 1.45,-3.02, Z0+2.05, 0.016,0.32,(math.radians(90),0,0), CHROME,0.12,1.0)
-cyl("Bath_shower_head", 1.45,-2.88, Z0+2.03, 0.11,0.03,(0,0,0), CHROME,0.15,1.0)
+# ---- SHOWER (back-right; gltf x0.70..1.62, z2.20..3.26) ----
+cube("Bath_shower_tray", 0.70,1.62, -3.26,-2.20, Z0,Z0+0.05, (0.8,0.8,0.78,1),0.3)
+cube("Bath_shower_glassL", 0.70,0.72, -3.26,-2.20, Z0,Z0+2.0, GLASS,0.02,0.0,1.0)   # left panel
+cube("Bath_shower_glassF", 1.05,1.62, -2.22,-2.20, Z0,Z0+2.0, GLASS,0.02,0.0,1.0)   # front panel (entry gap x0.70-1.05)
+cyl("Bath_shower_riser", 1.46,-3.18, Z0+1.05, 0.018,2.05,(0,0,0), CHROME,0.12,1.0)
+cyl("Bath_shower_arm", 1.46,-3.02, Z0+2.03, 0.016,0.30,(math.radians(90),0,0), CHROME,0.12,1.0)
+cyl("Bath_shower_head", 1.46,-2.88, Z0+2.02, 0.11,0.03,(0,0,0), CHROME,0.15,1.0)
 cyl("Bath_shower_valve", 1.55,-3.19, Z0+1.05, 0.04,0.06,(0,math.radians(90),0), CHROME,0.12,1.0)
 
-# ---- TOILET (back-left corner, against back wall) ----
-cube("Bath_wc_tank", 0.12,0.54, -3.24,-3.06, Z0+0.50,Z0+1.02, WHITE,0.25)
-cube("Bath_wc_bowl", 0.16,0.50, -3.06,-2.66, Z0,Z0+0.40, WHITE,0.25)
-cube("Bath_wc_seat", 0.15,0.51, -3.07,-2.64, Z0+0.40,Z0+0.44, WHITE,0.25)
+# ---- TOILET (right wall, centered ~x1.2 / z1.8; tank against right wall x1.62) ----
+cube("Bath_wc_tank", 1.40,1.62, -1.95,-1.65, Z0+0.50,Z0+1.02, WHITE,0.25)
+cube("Bath_wc_bowl", 1.02,1.42, -1.98,-1.62, Z0,Z0+0.40, WHITE,0.25)
+cube("Bath_wc_seat", 1.03,1.41, -1.99,-1.61, Z0+0.40,Z0+0.44, WHITE,0.25)
 
-# ---- VANITY (right wall, front zone) ----
-cube("Bath_van_cab", 1.14,1.60, -1.58,-0.82, Z0,Z0+0.80, WOOD,0.5)
-cube("Bath_van_top", 1.10,1.62, -1.62,-0.78, Z0+0.80,Z0+0.85, STONE,0.3)
-cyl("Bath_van_basin", 1.37,-1.20, Z0+0.93, 0.16,0.13,(0,0,0), WHITE,0.2)
-cyl("Bath_van_faucet", 1.37,-1.44, Z0+0.86, 0.02,0.22,(0,0,0), CHROME,0.1,1.0)
-cyl("Bath_van_spout", 1.37,-1.36, Z0+1.05, 0.016,0.16,(math.radians(90),0,0), CHROME,0.1,1.0)
-cube("Bath_mirror", 1.605,1.615, -1.55,-0.85, Z0+1.05,Z0+1.95, MIRROR,0.03,1.0)
+# ---- VANITY (right wall, FRONT of toilet = to your left when facing the toilet) ----
+cube("Bath_van_cab", 1.10,1.62, -1.48,-0.78, Z0,Z0+0.78, WOOD,0.5)
+cube("Bath_van_top", 1.06,1.62, -1.52,-0.74, Z0+0.78,Z0+0.83, STONE,0.3)
+cyl("Bath_van_basin", 1.36,-1.13, Z0+0.92, 0.16,0.13,(0,0,0), WHITE,0.2)
+cyl("Bath_van_faucet", 1.54,-1.13, Z0+0.88, 0.02,0.20,(0,0,0), CHROME,0.1,1.0)
+cyl("Bath_van_spout", 1.46,-1.13, Z0+1.05, 0.016,0.16,(0,math.radians(90),0), CHROME,0.1,1.0)
+cube("Bath_mirror", 1.605,1.615, -1.45,-0.80, Z0+1.05,Z0+1.95, MIRROR,0.03,1.0)
 
-# ---- towel rail (front wall area, left) ----
-cyl("Bath_towel_rail", 0.30,-0.74, Z0+1.15, 0.014,0.55,(math.radians(90),0,0), CHROME,0.12,1.0)
+# ---- towel bar (front wall z0.70 -> y-0.70, right of entry) ----
+cyl("Bath_towel_bar", 1.05,-0.72, Z0+1.15, 0.014,0.55,(0,math.radians(90),0), CHROME,0.12,1.0)
 
-RESULT="bathroom built: shower+glass+rainhead, toilet, vanity+basin+mirror, towel rail"
+# ---- wall light on Wall_3 (front wall, bathroom side z0.70 -> y-0.70), centered high ----
+fx=cube("Bath_light_fixture", 0.62,0.94, -0.76,-0.71, 2.72,2.98, (1,0.96,0.85,1),0.3)
+_m=fx.data.materials[0]; _b=_m.node_tree.nodes.get("Principled BSDF")
+for _e in ("Emission Color","Emission"):
+    if _e in _b.inputs: _b.inputs[_e].default_value=(1,0.95,0.85,1); break
+if "Emission Strength" in _b.inputs: _b.inputs["Emission Strength"].default_value=10.0
+for o in list(bpy.data.objects):
+    if o.name=="Light_bath": bpy.data.objects.remove(o,do_unlink=True)
+_lt=bpy.data.lights.new("Light_bath","POINT"); _lt.energy=100; _lt.color=(1.0,0.94,0.85)
+_lt.use_shadow=False
+_lo=bpy.data.objects.new("Light_bath",_lt); bpy.context.scene.collection.objects.link(_lo)
+_lo.location=(0.78,-0.92,2.80)
+
+RESULT="bathroom re-zoned + wall light on Wall_3"
+
