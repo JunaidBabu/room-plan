@@ -1,0 +1,9 @@
+{
+  "shell": "room-full.glb",
+
+  "//note": "room-full.glb is baked from the live Blender scene (blender/bake.py): walls/floor/ceiling, marble floor, both windows, back-wall + left windows, cylindrical light, daylight, bed, rack, and the closed door. Materials/objects below are empty because everything is baked into the shell.",
+
+  "hide": [],
+  "materials": {},
+  "objects": []
+}

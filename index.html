@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Walkthrough — 2026_07_20</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0e0f12; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #e8e8ea; }
+    #app { position: fixed; inset: 0; }
+    canvas { display: block; }
+
+    #overlay {
+      position: fixed; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: .75rem;
+      background: rgba(10,11,14,.82);
+      backdrop-filter: blur(4px);
+      cursor: pointer; z-index: 10; text-align: center; padding: 1.5rem;
+    }
+    #overlay h1 { margin: 0; font-size: 1.15rem; font-weight: 600; }
+    #overlay p { margin: 0; font-size: .85rem; color: #a9aab0; max-width: 30rem; line-height: 1.5; }
+    #overlay .play { margin-top: .5rem; padding: .6rem 1.4rem; border: 1px solid #3a3d45; border-radius: 999px; font-size: .9rem; background: #191b21; }
+    #overlay.hidden { display: none; }
+
+    #hud { position: fixed; left: 12px; bottom: 12px; font-size: .72rem; color: #8a8b91; background: rgba(10,11,14,.55); padding: .4rem .6rem; border-radius: 6px; pointer-events: none; z-index: 5; line-height: 1.5; }
+    #dims { position: fixed; left: 12px; top: 12px; font-size: .72rem; color: #c7c8ce; background: rgba(10,11,14,.6); padding: .5rem .65rem; border-radius: 6px; pointer-events: none; z-index: 5; line-height: 1.6; font-variant-numeric: tabular-nums; }
+    #dims .k { color: #74757b; }
+    #dims b { color: #e8e8ea; font-weight: 600; }
+
+    /* center crosshair + "what am I looking at" readout */
+    #reticle { position: fixed; left: 50%; top: 50%; width: 10px; height: 10px; transform: translate(-50%,-50%); z-index: 6; pointer-events: none; }
+    #reticle::before, #reticle::after { content: ""; position: absolute; background: rgba(255,255,255,.75); }
+    #reticle::before { left: 50%; top: 0; width: 1px; height: 100%; transform: translateX(-50%); }
+    #reticle::after  { top: 50%; left: 0; height: 1px; width: 100%;  transform: translateY(-50%); }
+    #look { position: fixed; left: 50%; top: calc(50% + 16px); transform: translateX(-50%); z-index: 6; pointer-events: none;
+            font-size: .7rem; color: #d6d7dc; background: rgba(10,11,14,.6); padding: .25rem .5rem; border-radius: 5px;
+            font-variant-numeric: tabular-nums; white-space: nowrap; }
+    #look.empty { display: none; }
+    #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: .85rem; color: #a9aab0; z-index: 11; text-align: center; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="loading">Loading model…</div>
+
+  <div id="dims"></div>
+  <div id="reticle"></div>
+  <div id="look" class="empty"></div>
+
+  <div id="overlay" class="hidden">
+    <h1>Room Walkthrough — 2026_07_20</h1>
+    <p>Click to enter. Look around with the <b>mouse</b>. Walk with <b>W A S D</b> (or arrows).
+       <b>Scroll</b> to zoom, hold <b>Shift</b> to sprint, <b>Esc</b> to release the mouse.</p>
+    <div class="play">▶ Click to walk in</div>
+  </div>
+
+  <div id="hud">WASD / arrows: move · mouse: look · scroll: zoom · Shift: sprint · Esc: exit</div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    const app = document.getElementById('app');
+    const overlay = document.getElementById('overlay');
+    const loadingEl = document.getElementById('loading');
+
+    const EYE_HEIGHT = 1.6, BASE_SPEED = 2.4, SPRINT_MULT = 2.5;
+    let roomSize = null, clearHeight = null;
+    const dimsEl = document.getElementById('dims');
+    const lookEl = document.getElementById('look');
+    const raycaster = new THREE.Raycaster();
+    const screenCenter = new THREE.Vector2(0, 0);
+
+    // --- renderer / scene / camera ---
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0e0f12);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;   // filmic look, fast
+    renderer.toneMappingExposure = 0.85;
+    app.appendChild(renderer.domElement);
+
+    const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.01, 100);
+
+    // Image-based lighting from a procedural room — cheap, no HDRI download, decent PBR reflections.
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    // The scene carries its own baked lights; add even ambient fill so everything is
+    // clearly visible with no harsh shadows (shadow maps stay disabled on the renderer).
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x888888, 0.9));
+    const dir = new THREE.DirectionalLight(0xffffff, 0.3);
+    dir.position.set(3, 6, 2);
+    dir.castShadow = false;
+    scene.add(dir);
+
+    // --- controls ---
+    const controls = new PointerLockControls(camera, renderer.domElement);
+    overlay.addEventListener('click', () => controls.lock());
+    controls.addEventListener('lock', () => overlay.classList.add('hidden'));
+    controls.addEventListener('unlock', () => overlay.classList.remove('hidden'));
+
+    // scroll to zoom (FOV)
+    window.addEventListener('wheel', (e) => {
+      camera.fov = THREE.MathUtils.clamp(camera.fov + e.deltaY * 0.05, 20, 90);
+      camera.updateProjectionMatrix();
+    }, { passive: true });
+
+    // --- movement input ---
+    const keys = {}; let sprint = false;
+    addEventListener('keydown', (e) => { keys[e.code] = true; if (e.code.startsWith('Shift')) sprint = true; });
+    addEventListener('keyup',   (e) => { keys[e.code] = false; if (e.code.startsWith('Shift')) sprint = false; });
+    const anyOf = (...a) => a.some(k => keys[k]);
+
+    // --- helpers ---
+    const loader = new GLTFLoader();
+    const loadGLB = (url) => new Promise((res, rej) => loader.load(url, res, undefined, rej));
+    const texLoader = new THREE.TextureLoader();
+
+    // Recenter a loaded model on X/Z and drop its base to y=0. Returns nothing; mutates in place.
+    function groundModel(model) {
+      const box = new THREE.Box3().setFromObject(model);
+      const c = box.getCenter(new THREE.Vector3());
+      model.position.x -= c.x;
+      model.position.z -= c.z;
+      model.position.y -= box.min.y;
+    }
+
+    function applyMaterialOverride(mesh, ov) {
+      const mat = mesh.material;
+      if (!mat) return;
+      if (ov.color !== undefined && ov.color !== null) mat.color = new THREE.Color(ov.color);
+      if (ov.roughness !== undefined && ov.roughness !== null) mat.roughness = ov.roughness;
+      if (ov.metalness !== undefined && ov.metalness !== null) mat.metalness = ov.metalness;
+      if (ov.map) {
+        const tex = texLoader.load(ov.map);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        if (ov.repeat) tex.repeat.set(ov.repeat[0], ov.repeat[1]);
+        mat.map = tex;
+      }
+      mat.needsUpdate = true;
+    }
+
+    // --- build the scene from scene.json ---
+    async function build() {
+      const cfg = await fetch('scene.json').then(r => r.json());
+
+      // 1) shell (the scan)
+      const shell = (await loadGLB(cfg.shell)).scene;
+      const hide = new Set(cfg.hide || []);
+      const mats = cfg.materials || {};
+
+      shell.traverse((o) => {
+        if (hide.has(o.name)) o.visible = false;
+        if (o.isMesh && mats[o.name]) applyMaterialOverride(o, mats[o.name]);
+        // Blender exports light intensity in units that arrive hugely oversized in
+        // three.js (candela from watts) — scale them to a sane room level.
+        if (o.isLight) { o.intensity *= 0.012; o.castShadow = false; }
+      });
+
+      groundModel(shell);
+      scene.add(shell);
+
+      // Room dimensions from the actual geometry (metres). W = X span, D = Z span.
+      const size = new THREE.Box3().setFromObject(shell).getSize(new THREE.Vector3());
+      roomSize = size;
+
+      // Interior clear height = ceiling underside − floor top surface (the tape-measure number,
+      // not the outer bounding box which includes floor-slab thickness).
+      let floorTop = -Infinity, ceilBot = Infinity;
+      shell.traverse((o) => {
+        if (!o.isMesh) return;
+        const b = new THREE.Box3().setFromObject(o);
+        if (o.name.startsWith('Floor'))   floorTop = Math.max(floorTop, b.max.y);
+        if (o.name.startsWith('Ceiling')) ceilBot  = Math.min(ceilBot, b.min.y);
+      });
+      if (isFinite(floorTop) && isFinite(ceilBot)) clearHeight = ceilBot - floorTop;
+
+      // 2) furniture / added objects
+      for (const obj of (cfg.objects || [])) {
+        try {
+          const g = (await loadGLB(obj.src)).scene;
+          if (obj.scale) g.scale.setScalar(obj.scale);
+          if (obj.rotY)  g.rotation.y = THREE.MathUtils.degToRad(obj.rotY);
+          if (obj.pos)   g.position.set(obj.pos[0], obj.pos[1], obj.pos[2]);
+          g.name = obj.id || obj.src;
+          scene.add(g);
+        } catch (e) {
+          console.warn(`Could not load object "${obj.id}" (${obj.src})`, e);
+        }
+      }
+
+      // start standing in the middle, looking forward
+      camera.position.set(0, EYE_HEIGHT, 0);
+      camera.lookAt(0, EYE_HEIGHT, -1);
+
+      loadingEl.style.display = 'none';
+      overlay.classList.remove('hidden');
+    }
+
+    build().catch((err) => {
+      loadingEl.textContent = 'Failed to load scene — is it served over http?';
+      console.error(err);
+    });
+
+    // --- render loop ---
+    const clock = new THREE.Clock();
+    let hudTick = 0;
+    function updateDims() {
+      if (!roomSize) return;
+      const w = roomSize.x.toFixed(2), d = roomSize.z.toFixed(2);
+      const h = clearHeight ? clearHeight.toFixed(2) : roomSize.y.toFixed(2);
+      const area = (roomSize.x * roomSize.z).toFixed(1);
+      const p = camera.position;
+      dimsEl.innerHTML =
+        `<span class="k">Room</span> <b>${w} × ${d} m</b> &nbsp; <span class="k">ceiling</span> <b>${h} m</b><br>` +
+        `<span class="k">Floor area</span> <b>${area} m²</b><br>` +
+        `<span class="k">You</span> x <b>${p.x.toFixed(2)}</b> &nbsp; z <b>${p.z.toFixed(2)}</b> &nbsp; <span class="k">eye</span> <b>${p.y.toFixed(2)} m</b>`;
+    }
+
+    function updateLook() {
+      raycaster.setFromCamera(screenCenter, camera);
+      const hits = raycaster.intersectObjects(scene.children, true);
+      const hit = hits.find(h => h.object.visible && h.object.isMesh);
+      if (!hit) { lookEl.className = 'empty'; return; }
+      const p = hit.point;
+      lookEl.className = '';
+      lookEl.innerHTML =
+        `<b>${hit.object.name || 'surface'}</b> @ ` +
+        `x ${p.x.toFixed(2)}, y ${p.y.toFixed(2)}, z ${p.z.toFixed(2)} ` +
+        `<span style="color:#74757b">(${hit.distance.toFixed(2)} m away)</span>`;
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.1);
+      if (controls.isLocked) {
+        const speed = BASE_SPEED * (sprint ? SPRINT_MULT : 1);
+        let fwd = 0, side = 0;
+        if (anyOf('KeyW','ArrowUp'))   fwd += 1;
+        if (anyOf('KeyS','ArrowDown')) fwd -= 1;
+        if (anyOf('KeyD','ArrowRight'))side += 1;
+        if (anyOf('KeyA','ArrowLeft')) side -= 1;
+        const len = Math.hypot(fwd, side) || 1;
+        controls.moveForward(fwd / len * speed * dt);
+        controls.moveRight(side / len * speed * dt);
+        camera.position.y = EYE_HEIGHT;
+      }
+      if ((hudTick++ % 6) === 0) { updateDims(); updateLook(); }   // ~10x/sec, cheap
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+  </script>
+</body>
+</html>
