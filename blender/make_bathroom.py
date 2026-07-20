@@ -26,10 +26,10 @@ for o in list(bpy.data.objects):
 WHITE=(0.95,0.95,0.94,1); CHROME=(0.8,0.8,0.82,1); GLASS=(0.82,0.9,0.94,1)
 STONE=(0.86,0.85,0.82,1); WOOD=(0.45,0.32,0.20,1); MIRROR=(0.92,0.93,0.95,1)
 
-# ---- SHOWER (back-right; gltf x0.70..1.62, z2.20..3.26) ----
-cube("Bath_shower_tray", 0.70,1.62, -3.26,-2.20, Z0,Z0+0.05, (0.8,0.8,0.78,1),0.3)
-cube("Bath_shower_glassL", 0.70,0.72, -3.26,-2.20, Z0,Z0+2.0, GLASS,0.02,0.0,1.0)   # left panel
-cube("Bath_shower_glassF", 1.05,1.62, -2.22,-2.20, Z0,Z0+2.0, GLASS,0.02,0.0,1.0)   # front panel (entry gap x0.70-1.05)
+# ---- SHOWER (full-width back half; front glass wall-to-wall with a walk-in gap) ----
+cube("Bath_shower_tray", -0.05,1.62, -3.26,-2.05, Z0,Z0+0.05, (0.8,0.8,0.78,1),0.3)
+cube("Bath_shower_glassF1", -0.05,0.45, -2.07,-2.05, Z0,Z0+2.0, GLASS,0.02,0.0,1.0)  # left of entry
+cube("Bath_shower_glassF2", 1.00,1.62, -2.07,-2.05, Z0,Z0+2.0, GLASS,0.02,0.0,1.0)   # right of entry (gap x0.45-1.00)
 cyl("Bath_shower_riser", 1.46,-3.18, Z0+1.05, 0.018,2.05,(0,0,0), CHROME,0.12,1.0)
 cyl("Bath_shower_arm", 1.46,-3.02, Z0+2.03, 0.016,0.30,(math.radians(90),0,0), CHROME,0.12,1.0)
 cyl("Bath_shower_head", 1.46,-2.88, Z0+2.02, 0.11,0.03,(0,0,0), CHROME,0.15,1.0)
