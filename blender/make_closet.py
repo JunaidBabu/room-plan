@@ -56,6 +56,10 @@ cube("Clo_bench_cush", -1.04,-0.50, -2.37,-1.43, Z0+0.32,Z0+0.44, FAB,0.85)
 
 # ---- FULL-HEIGHT MIRROR on right partition (x-0.16) ----
 cube("Clo_mirror", -0.175,-0.16, -2.55,-1.85, 0.55,2.10, MIRROR,0.03,1.0)
-cube("Clo_mirror_frame", -0.185,-0.16, -2.58,-1.82, 0.52,2.13, WOOD,0.4)
+# frame as a 4-sided border (opening left clear so the mirror shows), just in front of glass
+cube("Clo_mirror_frame_top", -0.19,-0.16, -2.59,-1.81, 2.10,2.14, WOOD,0.4)
+cube("Clo_mirror_frame_bot", -0.19,-0.16, -2.59,-1.81, 0.51,0.55, WOOD,0.4)
+cube("Clo_mirror_frame_l",   -0.19,-0.16, -2.59,-2.55, 0.55,2.10, WOOD,0.4)
+cube("Clo_mirror_frame_r",   -0.19,-0.16, -1.85,-1.81, 0.55,2.10, WOOD,0.4)
 
 RESULT="walk-in closet built: wardrobe+rod+clothes, cubby shelving, bench, mirror"
